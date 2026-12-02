@@ -1,6 +1,10 @@
 Changelog
 =========
 
+2.3.6 (Unreleased)
+------------------
+- Fix: No sound for push notifications on iOS with the Firebase driver; visible messages now request the default sound (`aps.sound`)
+
 2.3.5 (November 27, 2026)
 -------------------------
 - Enh #116: Keep the app icon badge of the mobile app in sync while the network is open in the app: the unread count is sent to the app (`updateNotificationCount`) on every page render and whenever it changes on the page, e.g. after opening the notification dropdown, instead of only with the next push message
@@ -34,7 +38,7 @@ Changelog
 - Enh #103: Send a silent push notification with the updated unread notification count whenever it changes (e.g. after reading/seeing a notification or conversation message), so the app badge count stays in sync (community mobile apps only for now; requires core 1.19+)
 
 2.2.12 (Unreleased)
--------------------
+------------------
 - Enh: Automated code refactoring for HumHub 1.18 using Rector
 - Fix #77: Push send crashed for notifications without a text() representation — fall back to the mail subject, or skip if empty
 - Fix #109: Invalid push tokens and service account JSON values caused 500 errors; Quotes in settings broke the service worker; One failing driver blocked others
