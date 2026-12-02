@@ -50,14 +50,19 @@ class Fcm implements DriverInterface
             ->withWebPushConfig(['fcm_options' => ['link' => $url]])
             ->withData(['url' => $url, 'notification_count' => $notificationCount, 'base_url' => MobileAppHelper::getBaseUrl()]);
 
+        // iOS has no notification channels with a default sound (as Android has), so every visible
+        // message must request the sound itself, otherwise it is delivered silently.
+        $aps = ['sound' => 'default'];
+
         if ($notificationCount !== null) {
             // The OS displays visible messages without running the app's code while it is closed or in the
             // background, so the badge count must also be set OS-side (iOS; Android launchers supporting it).
             // Web push ignores these platform specific configs.
-            $message = $message
-                ->withApnsConfig(['payload' => ['aps' => ['badge' => $notificationCount]]])
-                ->withAndroidConfig(['notification' => ['notification_count' => $notificationCount]]);
+            $aps['badge'] = $notificationCount;
+            $message = $message->withAndroidConfig(['notification' => ['notification_count' => $notificationCount]]);
         }
+
+        $message = $message->withApnsConfig(['payload' => ['aps' => $aps]]);
 
         $message = $message->withHighestPossiblePriority();
 
