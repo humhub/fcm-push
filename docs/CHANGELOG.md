@@ -1,8 +1,8 @@
 Changelog
 =========
 
-2.3.6 (Unreleased)
-------------------
+2.3.6 (December 3, 2026)
+------------------------
 - Fix: No sound for push notifications on iOS with the Firebase driver; visible messages now request the default sound (`aps.sound`)
 
 2.3.5 (November 27, 2026)
