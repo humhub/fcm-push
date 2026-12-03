@@ -1,6 +1,10 @@
 Changelog
 =========
 
+2.3.7 (Unreleased)
+------------------
+- Fix: Push messages to users with many registered devices were rejected by the HumHub Push Proxy (request larger than 128 KB); the Proxy driver now sends the tokens in batches of 500
+
 2.3.6 (December 3, 2026)
 ------------------------
 - Fix: No sound for push notifications on iOS with the Firebase driver; visible messages now request the default sound (`aps.sound`)

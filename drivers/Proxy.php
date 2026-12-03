@@ -26,6 +26,16 @@ use Yii;
  */
 class Proxy extends HttpClient implements DriverInterface, SilentMessageDriverInterface
 {
+    /**
+     * Maximum number of tokens sent to the relay in one request. The relay passes at most
+     * 500 tokens to Firebase per multicast message anyway. With all tokens of a user in one
+     * request, users with many registered devices exceeded the 128 KB request body limit of
+     * the relay's web application firewall, and their messages were rejected.
+     *
+     * @since 2.3.7
+     */
+    public const MAX_TOKENS_PER_REQUEST = 500;
+
     public $baseUrl = 'https://push.humhub.com/api/v1';
 
     public function __construct(private ConfigureForm $config)
@@ -66,7 +76,35 @@ class Proxy extends HttpClient implements DriverInterface, SilentMessageDriverIn
         ]);
     }
 
+    /**
+     * Sends the message in batches of at most {@see MAX_TOKENS_PER_REQUEST} tokens. The result
+     * is a success if at least one batch was delivered; it carries the failed tokens of all
+     * delivered batches. A failing batch is logged and does not stop the others.
+     */
     private function sendCloudMessage(array $data): SendReport
+    {
+        $delivered = false;
+        $failedTokens = [];
+
+        foreach (array_chunk($data['tokens'], static::MAX_TOKENS_PER_REQUEST) as $tokens) {
+            $report = $this->sendRequest(['tokens' => $tokens] + $data);
+            if ($report->state === SendReport::STATE_SUCCESS) {
+                $delivered = true;
+                $failedTokens = array_merge($failedTokens, $report->failedTokens);
+            }
+        }
+
+        return $delivered
+            ? new SendReport(SendReport::STATE_SUCCESS, $failedTokens)
+            : new SendReport(SendReport::STATE_ERROR);
+    }
+
+    /**
+     * Sends one request to the relay.
+     *
+     * @since 2.3.7
+     */
+    protected function sendRequest(array $data): SendReport
     {
         $response = $this->post('/push', $data)->send();
 
