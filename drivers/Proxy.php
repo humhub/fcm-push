@@ -29,8 +29,8 @@ class Proxy extends HttpClient implements DriverInterface, SilentMessageDriverIn
     /**
      * Maximum number of tokens sent to the relay in one request. The relay passes at most
      * 500 tokens to Firebase per multicast message anyway. With all tokens of a user in one
-     * request, users with many registered devices exceeded the 128 KB request body limit of
-     * the relay's web application firewall, and their messages were rejected.
+     * request, users with many registered devices exceeded the request size limit of the
+     * relay, and their messages were rejected.
      *
      * @since 2.3.7
      */
