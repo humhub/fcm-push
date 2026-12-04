@@ -45,6 +45,11 @@ humhub.module('firebase', function (module, require, $) {
     const registerToken = function (registration) {
         const that = this;
 
+        // The PWA service worker callback can fire before init() has created the
+        // messaging instance, so create it lazily here.
+        if (!this.messaging) {
+            this.messaging = firebase.messaging();
+        }
         this.messaging.swRegistration = registration;
 
         return that.messaging.getToken({
@@ -95,10 +100,17 @@ humhub.module('firebase', function (module, require, $) {
         }
 
         _tokenRegistrationPending = true;
-        registerToken.call(this, registration).catch(function () {
-            // Errors are already logged inside registerToken(); nothing else
-            // to do here since this path has no user-facing UI to report to.
-        });
+        try {
+            registerToken.call(this, registration).catch(function () {
+                // Errors are already logged inside registerToken(); nothing else
+                // to do here since this path has no user-facing UI to report to.
+            });
+        } catch (err) {
+            // A synchronous failure must not leave the pending flag set, otherwise
+            // the "Enable notifications" button is blocked until the next page load.
+            _tokenRegistrationPending = false;
+            module.log.error('An error occurred while retrieving token. ', err);
+        }
     };
 
     // Containers the "Enable notifications" button can live in (see the widgets
