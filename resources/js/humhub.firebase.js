@@ -3,20 +3,28 @@ humhub.module('firebase', function (module, require, $) {
     // worker callback trigger requestNotificationPermission() on the same page load.
     let _tokenRegistrationPending = false;
 
+    // Creates the Firebase app and the messaging instance once, whichever of init() and
+    // the PWA service worker callback (registerToken()) runs first. firebase.messaging()
+    // throws "app/no-app" as long as no app has been initialized.
+    const getMessaging = function () {
+        if (!this.messaging) {
+            if (!firebase.apps.length) {
+                firebase.initializeApp({
+                    messagingSenderId: this.senderId(),
+                    projectId: module.config.projectId,
+                    apiKey: module.config.apiKey,
+                    appId: module.config.appId,
+                });
+            }
+            this.messaging = firebase.messaging();
+        }
+        return this.messaging;
+    };
+
     const init = function () {
         const that = this;
 
-        if (!firebase.apps.length) {
-            firebase.initializeApp({
-                messagingSenderId: this.senderId(),
-                projectId: module.config.projectId,
-                apiKey: module.config.apiKey,
-                appId: module.config.appId,
-            });
-            this.messaging = firebase.messaging();
-        }
-
-        this.messaging.onMessage((payload) => {
+        getMessaging.call(this).onMessage((payload) => {
             console.log('Suppressed push notification. App has already focus.', payload);
         });
 
@@ -45,9 +53,12 @@ humhub.module('firebase', function (module, require, $) {
     const registerToken = function (registration) {
         const that = this;
 
-        this.messaging.swRegistration = registration;
+        // The PWA service worker callback can fire before init() has created the
+        // Firebase app and the messaging instance, so both are created lazily here.
+        const messaging = getMessaging.call(this);
+        messaging.swRegistration = registration;
 
-        return that.messaging.getToken({
+        return messaging.getToken({
             vapidKey: module.config.vapidKey,
             serviceWorkerRegistration: registration,
         }).then(function (currentToken) {
@@ -95,10 +106,17 @@ humhub.module('firebase', function (module, require, $) {
         }
 
         _tokenRegistrationPending = true;
-        registerToken.call(this, registration).catch(function () {
-            // Errors are already logged inside registerToken(); nothing else
-            // to do here since this path has no user-facing UI to report to.
-        });
+        try {
+            registerToken.call(this, registration).catch(function () {
+                // Errors are already logged inside registerToken(); nothing else
+                // to do here since this path has no user-facing UI to report to.
+            });
+        } catch (err) {
+            // A synchronous failure must not leave the pending flag set, otherwise
+            // the "Enable notifications" button is blocked until the next page load.
+            _tokenRegistrationPending = false;
+            module.log.error('An error occurred while retrieving token. ', err);
+        }
     };
 
     // Containers the "Enable notifications" button can live in (see the widgets

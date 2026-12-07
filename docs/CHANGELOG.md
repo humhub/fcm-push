@@ -11,6 +11,7 @@ Changelog
 - Chng: Add the Firebase bootstrap to the service worker through the core's `ServiceWorkerService::EVENT_BUILD_SCRIPT`, the `web` module's `ServiceWorkerController` is gone in HumHub 1.20
 - Chng: Tabler icon names instead of Font Awesome ones (humhub/humhub#8504)
 - Chng: Requires HumHub 1.20
+- Fix #121: Enable notifications did nothing when the service worker callback ran before the Firebase module init
 
 2.3.1 (October 12, 2026)
 ------------------------
