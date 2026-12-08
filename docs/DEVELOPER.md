@@ -150,7 +150,7 @@ Push messages are mostly sent by queue jobs, i.e. console requests. There, `Url:
 
 ## Mobile app badge count
 
-The mobile app shows the unread count on its app icon. `MessagingService::getNotificationCount()` calculates it: the unseen notifications of the user, plus what other modules add via `MessagingService::EVENT_NOTIFICATION_COUNT` (e.g. the mail module adds the unread conversations). It reaches the app in three ways:
+The mobile app shows the unread count on its app icon. `MessagingService::getNotificationCount()` calculates it: the unseen entries of the user's notification list (a group counts once, `NotificationListService::unseenCount()`), plus what other modules add via `MessagingService::EVENT_NOTIFICATION_COUNT` (e.g. the mail module adds the unread conversations). It reaches the app in three ways:
 
 | Way | When | Drivers |
 |---|---|---|

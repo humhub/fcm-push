@@ -3,6 +3,7 @@
 namespace tests\codeception\unit;
 
 use humhub\modules\fcmPush\drivers\Proxy;
+use humhub\modules\fcmPush\helpers\MobileAppHelper;
 use humhub\modules\fcmPush\models\ConfigureForm;
 use tests\codeception\_support\HumHubDbTestCase;
 
@@ -23,6 +24,7 @@ class ProxyMessageDataTest extends HumHubDbTestCase
             'iconUrl' => 'https://example.com/icon.png',
             'url' => 'https://example.com/n',
             'notificationCount' => 3,
+            'baseUrl' => MobileAppHelper::getBaseUrl(),
         ], $this->probe()::data(['t1', 't2'], 'HumHub', 'Body', 'https://example.com/n', 'https://example.com/icon.png', 3, null, null));
 
         $data = $this->probe()::data(['t1'], 'HumHub', 'Body', null, null, null, '', null);
