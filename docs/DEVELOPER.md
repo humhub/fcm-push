@@ -126,11 +126,11 @@ Once `getToken` returns a token, `sendTokenToServer()` POSTs it to `/fcm-push/to
 2. The core `notification` module hands each recipient's notification to every channel enabled for the recipient; the `mobile` channel (`MobileTarget`) forwards a `DeliveryBatch` to the `MobileTargetProvider` from the DI container.
 3. Because `onBeforeRequest` replaced `MobileTargetProvider::class` with `NotificationTargetProvider::class` in the DI container, `NotificationTargetProvider::deliver()` is called.
 4. `deliver()` sets the locale to the recipient's, then delegates to `MessagingService::processBatch()`. A batch carries one notification today; once the core batches the deliveries it can carry several, then the body is "{count} new notifications" and the url the notification overview.
-5. `MessagingService` builds the message (title = site name, body = `DeliveryBatch::getPushBody()`, url = `DeliveryBatch::getUrl()` (the notification entry URL), icon = site icon at 180 px, collapse key = `DeliveryBatch::getCollapseKey()`, priority = `DeliveryBatch::isHighPriority()`, badge count = unseen entries of the notification list (`NotificationListService::unseenCount()`) plus the counts added via `MessagingService::EVENT_NOTIFICATION_COUNT`) and calls `processMessage()`.
+5. `MessagingService` builds the message (title = site name, body = `DeliveryBatch::getPushBody()`, url = `DeliveryBatch::getUrl()` (the notification entry URL), icon = site icon at 180 px, collapse key = `DeliveryBatch::getCollapseKey()`, priority = `DeliveryBatch::isHighPriority()`, badge count = `getNotificationCount()`, see [Mobile app badge count](#mobile-app-badge-count)) and calls `processMessage()`.
 6. For each configured driver, `TokenService::getTokensForUser()` fetches all tokens scoped to that driver's `sender_id`. If tokens exist, `driver->processCloudMessage()` is called.
 
 ### `Fcm` driver
-Uses the `kreait/firebase-php` SDK (loaded via a dedicated `vendor/autoload.php` inside the module). Authenticates with the service account JSON. Sends a multicast message with `withWebPushConfig` (link), `withData` (url + notification_count) and the collapse key and priority per platform: Android `collapse_key` / `priority` (`high` or `normal`), APNs `apns-collapse-id` / `apns-priority` (`10` or `5`), Web Push `Topic` (the collapse key reduced to the URL-safe base64 alphabet, max. 32 characters) / `Urgency` (`high` or `normal`). Without a priority (e.g. a direct `processMessage()` call) the message is sent with the high priority. The `imageUrl` is intentionally omitted from the notification payload to avoid displaying a duplicate of the logo on branded apps.
+Uses the `kreait/firebase-php` SDK (loaded via a dedicated `vendor/autoload.php` inside the module). Authenticates with the service account JSON. Sends a multicast message with `withWebPushConfig` (link), `withData` (url + notification_count + base_url, see [Base URL in push messages](#base-url-in-push-messages)) and the collapse key and priority per platform: Android `collapse_key` / `priority` (`high` or `normal`), APNs `apns-collapse-id` / `apns-priority` (`10` or `5`), Web Push `Topic` (the collapse key reduced to the URL-safe base64 alphabet, max. 32 characters) / `Urgency` (`high` or `normal`). Without a priority (e.g. a direct `processMessage()` call) the message is sent with the high priority. iOS messages request the default sound (`aps.sound`), and the badge count is also set OS-side (`aps.badge`, Android `notification.notification_count`). The `imageUrl` is intentionally omitted from the notification payload to avoid displaying a duplicate of the logo on branded apps.
 
 After each multicast, the driver inspects the `MulticastSendReport` for **permanently** invalid tokens only:
 - `unknownTokens()` — Firebase returned `UNREGISTERED` (app was uninstalled, token expired). Safe to delete.
@@ -140,6 +140,30 @@ Transient failures (rate limit, server unavailable) appear in `failures()` but n
 
 ### `Proxy` driver
 Makes an authenticated HTTP POST to `https://push.humhub.com/api/v1/push` using the `humhubApiKey` as a Bearer token. The HumHub service relays the message to FCM on behalf of the operator. The collapse key and the priority are sent as the optional request fields `collapseKey` and `priority` (`high` or `normal`), only when given; a relay version that does not support them yet ignores them.
+
+### Base URL in push messages
+Every push message carries the base URL of the network (`MobileAppHelper::getBaseUrl()`, i.e. `Url::base(true)`): `base_url` in the data of the `Fcm` driver, `baseUrl` in the request to the push relay, which passes it on as `base_url`. It equals the `start_url` of the PWA manifest, which the mobile app stores per network, so the app can tell which network a message belongs to, e.g. to attribute the unread count of a silent push message when it is connected to several networks.
+
+Push messages are mostly sent by queue jobs, i.e. console requests. There, `Url::base(true)` comes from the "Base URL" setting (*Administration → Settings → General*), while the manifest gets it from the web request. Both match as long as the setting is the URL the network is opened with.
+
+---
+
+## Mobile app badge count
+
+The mobile app shows the unread count on its app icon. `MessagingService::getNotificationCount()` calculates it: the unseen notifications of the user, plus what other modules add via `MessagingService::EVENT_NOTIFICATION_COUNT` (e.g. the mail module adds the unread conversations). It reaches the app in three ways:
+
+| Way | When | Drivers |
+|---|---|---|
+| Push message (`notification_count` data, plus `aps.badge` / Android `notification_count`, so the OS sets it while the app is closed) | Every notification | All |
+| Silent push message (`SendSilentUnreadNotificationCountJob`) | When the count changed (`UnreadCountChangedEvent`), delayed by `Module::$silentUnreadNotificationCountPushDelay` (10 minutes) to collapse changes | Proxy only, see `MessagingService::sendSilentUnreadNotificationCount()` |
+| `{type: 'updateNotificationCount', count: …}` Flutter bridge message | Every page render in the app, and whenever the count changes on the page | Sent if the app has a driver (`DriverService::getMobileAppDriver()`) |
+
+The bridge message makes the badge correct as soon as the user leaves the app, without waiting for the next (silent) push:
+
+- `Events::syncMobileAppBadge()` (via `onLayoutAddonInit`) sends it with every page render — full page loads and PJAX navigation alike, as layout addons are rendered for both — using `MobileAppHelper::updateNotificationCountScript()`.
+- `MobileAppAsset` (`humhub.fcmPush.mobileApp.js`) sends it when the count changes on the page without navigation: on `humhub:notification:updateCount` (e.g. the notification dropdown marked the notifications as seen) and when the conversation count of the mail module changed (`humhub:modules:notification:UpdateTitleNotificationCount`). It requests the count from `GET /fcm-push/mobile-app/notification-count`, as only the server knows the counts other modules add. It only posts an integer, so a response without a count (e.g. a login page after the session expired) is ignored, and of overlapping requests only the latest counts.
+
+Both get the count from `MobileAppHelper::getBadgeCount()`. It is `null` unless `MobileAppHelper::isBadgeSyncEnabled()` (a logged-in user in the app, with a push driver for it), and if calculating the count fails, e.g. in a handler of another module, which is logged. `MessagingService` creates its drivers only when it sends a message, so getting the count does not create them.
 
 ---
 
@@ -155,9 +179,10 @@ Makes an authenticated HTTP POST to `https://push.humhub.com/api/v1/push` using 
 |---|---|---|
 | `Application::EVENT_BEFORE_REQUEST` | `onBeforeRequest` | Registers `NotificationTargetProvider` in the DI container when a driver is configured |
 | `ServiceWorkerService::EVENT_BUILD_SCRIPT` | `onBuildServiceWorkerScript` | Injects Firebase SDK bootstrap into the PWA service worker |
-| `LayoutAddons::EVENT_INIT` | `onLayoutAddonInit` | Triggers token registration (after login) or unregistration (after logout) scripts |
+| `LayoutAddons::EVENT_INIT` | `onLayoutAddonInit` | Triggers token registration (after login) or unregistration (after logout) scripts; sends the badge count to the mobile app |
 | `User::EVENT_AFTER_LOGIN` | `onAfterLogin` | Sets the session flag to trigger token registration on next render |
 | `User::EVENT_AFTER_LOGOUT` | `onAfterLogout` | Sets session flags to trigger token unregistration on next render |
+| `UnreadCountChangedEvent::EVENT_UNREAD_COUNT_CHANGED` | `onUnreadCountChanged` | Queues the delayed silent push with the updated badge count |
 
 ---
 
@@ -169,6 +194,7 @@ Makes an authenticated HTTP POST to `https://push.humhub.com/api/v1/push` using 
 | `POST /fcm-push/token/update-mobile-app` | `TokenController::actionUpdateMobileApp` | Register/refresh a mobile app FCM token |
 | `POST /fcm-push/token/delete` | `TokenController::actionDelete` | Remove a browser FCM token |
 | `POST /fcm-push/token/delete-mobile-app` | `TokenController::actionDeleteMobileApp` | Remove a mobile app FCM token |
+| `GET /fcm-push/mobile-app/notification-count` | `MobileAppController::actionNotificationCount` | Returns the badge count of the logged-in user as `{"count": …}`; `null` outside the app, without a push driver for it, or if the count could not be calculated |
 | `GET /fcm-push/status` | `StatusController::actionIndex` | Returns HTTP 200 / 404 / 501 JSON to check module health |
 | `GET /fcm-push/admin` | `AdminController::actionIndex` | Admin configuration page |
 | `GET /fcm-push/admin/debug` | `AdminController::actionDebug` | Lists and allows deletion of tokens for the current user |
@@ -201,5 +227,6 @@ Sends a raw push message to all registered devices for `<userId>` via all config
 | `MessagingService` | Orchestrates notification → driver dispatch |
 | `NotificationTargetProvider` | Bridge between HumHub's notification system and this module |
 | `FcmUser` | ActiveRecord for the `fcmpush_user` table |
-| `MobileAppHelper` | Emits Flutter JS bridge messages to register/unregister devices |
+| `MobileAppHelper` | Emits Flutter JS bridge messages to register/unregister devices and to update the badge count |
+| `MobileAppAsset` | Sends the badge count to the mobile app when it changes on the page |
 | `WebAppHelper` | Emits JS to unregister web browser tokens on logout |

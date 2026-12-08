@@ -13,6 +13,32 @@ Changelog
 - Chng: Requires HumHub 1.20
 - Fix #121: Enable notifications did nothing when the service worker callback ran before the Firebase module init
 
+2.3.7 (Unreleased)
+------------------
+- Fix: Push messages to users with many registered devices were rejected by the HumHub Push Proxy (request larger than 128 KB); the Proxy driver now sends the tokens in batches of 500
+
+2.3.6 (December 3, 2026)
+------------------------
+- Fix: No sound for push notifications on iOS with the Firebase driver; visible messages now request the default sound (`aps.sound`)
+
+2.3.5 (November 27, 2026)
+-------------------------
+- Enh #116: Keep the app icon badge of the mobile app in sync while the network is open in the app: the unread count is sent to the app (`updateNotificationCount`) on every page render and whenever it changes on the page, e.g. after opening the notification dropdown, instead of only with the next push message
+
+2.3.4 (November 25, 2026)
+-------------------------
+- Fix: Module package could not be built, as Composer blocks firebase/php-jwt 6 (security advisory); updated kreait/firebase-php to 7.24
+
+2.3.3 (November 25, 2026)
+-------------------------
+- Enh: Send the base URL of the network with every push message (`base_url`, `baseUrl` for the push relay), so the mobile app can tell which of its networks a message belongs to
+- Fix: JavaScript error `Cannot read properties of undefined (reading 'unregisterNotification')` on the first page after logout when no web push driver is configured
+- Fix: App icon badge count not updated by visible push notifications of the Firebase driver; the count is now also set OS-side (`aps.badge` on iOS, `notification_count` on Android)
+
+2.3.2 (October 28, 2026)
+------------------------
+- Fix: Unregistered and invalid device tokens were never deleted when using the HumHub Push Proxy driver, so stale tokens accumulated (requires the updated push.humhub.com relay, which now returns them)
+
 2.3.1 (October 12, 2026)
 ------------------------
 - Fix #110: A failing push driver blocked silent unread count pushes to other drivers
@@ -28,7 +54,7 @@ Changelog
 - Enh #103: Send a silent push notification with the updated unread notification count whenever it changes (e.g. after reading/seeing a notification or conversation message), so the app badge count stays in sync (community mobile apps only for now; requires core 1.19+)
 
 2.2.12 (Unreleased)
--------------------
+------------------
 - Enh: Automated code refactoring for HumHub 1.18 using Rector
 - Fix #77: Push send crashed for notifications without a text() representation — fall back to the mail subject, or skip if empty
 - Fix #109: Invalid push tokens and service account JSON values caused 500 errors; Quotes in settings broke the service worker; One failing driver blocked others

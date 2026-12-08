@@ -4,6 +4,7 @@ namespace humhub\modules\fcmPush;
 
 use humhub\modules\fcmPush\assets\FcmPushAsset;
 use humhub\modules\fcmPush\assets\FirebaseAsset;
+use humhub\modules\fcmPush\assets\MobileAppAsset;
 use humhub\modules\fcmPush\components\NotificationTargetProvider;
 use humhub\modules\fcmPush\helpers\MobileAppHelper;
 use humhub\modules\fcmPush\helpers\WebAppHelper;
@@ -61,8 +62,11 @@ class Events
         // After logout: unregister tokens so this device stops receiving push notifications.
         // The session flags are set by onAfterLogout and consumed once here.
         if (Yii::$app->session->has(WebAppHelper::SESSION_VAR_UNREGISTER_NOTIFICATION)) {
-            static::registerAssets();
-            WebAppHelper::unregisterNotificationScript();
+            // Without a configured web driver the firebase JS module is not loaded (and no web
+            // token can exist): calling it would throw a JS error on the page after logout
+            if (static::registerAssets()) {
+                WebAppHelper::unregisterNotificationScript();
+            }
             Yii::$app->session->remove(WebAppHelper::SESSION_VAR_UNREGISTER_NOTIFICATION);
         }
         if (Yii::$app->session->has(MobileAppHelper::SESSION_VAR_UNREGISTER_NOTIFICATION)) {
@@ -73,6 +77,29 @@ class Events
         if (!Yii::$app->user->isGuest) {
             static::registerAssets();
             static::addEnableNotificationsBanner($event->sender);
+            static::syncMobileAppBadge();
+        }
+    }
+
+    /**
+     * Sends the unread count to the mobile app on every page render (full page loads and PJAX
+     * navigation), so the app icon badge is correct when the user leaves the app. Push messages
+     * alone would correct it only with the next notification or, after something was read, with
+     * the delayed silent push of the Proxy driver.
+     * MobileAppAsset sends it again when the count changes on the page without navigation, e.g.
+     * when the notification dropdown marks the notifications as seen.
+     */
+    private static function syncMobileAppBadge(): void
+    {
+        if (!MobileAppHelper::isBadgeSyncEnabled()) {
+            return;
+        }
+
+        MobileAppAsset::register(Yii::$app->view);
+
+        $count = MobileAppHelper::getBadgeCount();
+        if ($count !== null) {
+            MobileAppHelper::updateNotificationCountScript($count);
         }
     }
 
@@ -93,7 +120,7 @@ class Events
         }
 
         // Native apps register tokens through the Flutter bridge (MobileAppHelper), not the
-        // browser Notification API. PJAX responses do not render layout addons anyway.
+        // browser Notification API. The banner is shown on full page loads only.
         if (DeviceDetectorHelper::isAppRequest() || Yii::$app->request->isPjax) {
             return;
         }
@@ -115,17 +142,22 @@ class Events
         $layoutAddons->addWidget(EnableNotificationsBanner::class);
     }
 
-    private static function registerAssets()
+    /**
+     * @return bool whether the assets were registered (a web driver is configured)
+     */
+    private static function registerAssets(): bool
     {
         /** @var Module $module */
         $module = Yii::$app->getModule('fcm-push');
 
         if (!$module->getDriverService()->hasConfiguredWebDriver()) {
-            return;
+            return false;
         }
 
         FcmPushAsset::register(Yii::$app->view);
         FirebaseAsset::register(Yii::$app->view);
+
+        return true;
     }
 
     public static function onAfterLogin()
