@@ -84,11 +84,11 @@ class ConfigureForm extends Model
             [['firebaseApiKey', 'firebaseAppId', 'firebaseVapidKey'], 'string'],
             [['json', 'humhubApiKey'], 'safe'],
             ['json', function ($attribute, $params, $validator): void {
-                if (empty($this->$attribute)) {
+                if (empty($this->{$attribute})) {
                     return;
                 }
                 try {
-                    $data = Json::decode($this->$attribute);
+                    $data = Json::decode($this->{$attribute});
                 } catch (InvalidArgumentException) {
                     $this->addError($attribute, 'Invalid JSON input.');
                     return;
